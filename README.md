@@ -23,6 +23,7 @@ Movie data is enriched through the **TMDB API** (search, cast and actor details)
 ## ✨ Features
 
 - 🔐 **Authentication** — email + OTP registration, JWT access/refresh tokens (refresh token in an `httpOnly` cookie), forgot/reset password flow
+- 📱 **Two-factor authentication (2FA)** — optional TOTP-based 2FA for authenticator apps (Google Authenticator, Authy, Microsoft Authenticator, etc.)
 - 🛡️ **Role-based access control** — `user`, `admin`, `superadmin` roles with layered guards: `AuthGuard`, `RoleGuard`, `OwnershipGuard`, `SubscriptionGuard`
 - 👤 **Users & profiles** — separate profile entity with avatar upload
 - 🎥 **Movies** — full CRUD, poster upload, multiple video files per movie (different qualities / languages), category tagging, search, filtering, pagination, and suggestions
@@ -45,7 +46,7 @@ Movie data is enriched through the **TMDB API** (search, cast and actor details)
 | --- | --- |
 | **Framework** | [NestJS](https://nestjs.com/) 11, TypeScript |
 | **Database** | PostgreSQL + TypeORM |
-| **Authentication** | JWT (`jsonwebtoken`), `bcrypt`, `cookie-parser` |
+| **Authentication** | JWT (`jsonwebtoken`), `bcrypt`, `cookie-parser`, `otplib` (TOTP 2FA) |
 | **File storage** | Cloudflare R2 via `@aws-sdk/client-s3`, Multer (in-memory) |
 | **Movie metadata** | [TMDB API](https://developer.themoviedb.org/) |
 | **Email** | [Mailtrap](https://mailtrap.io/) Email API |
@@ -53,7 +54,6 @@ Movie data is enriched through the **TMDB API** (search, cast and actor details)
 | **Rate limiting** | `@nestjs/throttler` |
 | **Logging** | Winston (`nest-winston`) |
 | **Validation** | `class-validator`, `class-transformer` |
-| **Testing** | Jest, Supertest |
 
 ## 🏗️ Project Structure
 
@@ -79,6 +79,7 @@ All routes are served under the `/api` prefix (e.g. `http://localhost:3000/api/m
 | Module | Endpoints | Access |
 | --- | --- | --- |
 | **Auth** | `POST /auth/register`, `/auth/confirm-otp`, `/auth/login`, `/auth/refresh`, `/auth/forgot-password`, `/auth/reset-password` | Public |
+| **Two-factor auth** | `POST /auth/2fa/enable`, `/auth/2fa/enable/check-otp`, `/auth/2fa/disable` (authenticated), `POST /auth/2fa/login` (requires the temporary 2FA token) | Authenticated / 2FA token |
 | **Movies** | `GET /movies`, `GET /movies/:slug`, `GET /movies/suggestions/list` | Public (full access depends on subscription) |
 | **Reviews** | `POST /movies/:movie_id/reviews`, `DELETE /movies/:movie_id/reviews/:review_id` | Authenticated / owner |
 | **Favourites** | `POST /favourites`, `GET /favourites`, `DELETE /favourites/:movie_id` | Authenticated |
@@ -94,6 +95,16 @@ All routes are served under the `/api` prefix (e.g. `http://localhost:3000/api/m
 
 ### Authentication flow
 Registration creates a **pending user** and sends a 6-digit OTP by email. After the OTP is confirmed the real account is created. Login returns a short-lived **access token** and sets a long-lived **refresh token** as an `httpOnly` cookie. Unverified registrations are cleaned up automatically by a cron job.
+
+### Two-factor authentication (authenticator apps)
+Users can optionally protect their account with a TOTP code from any authenticator app:
+
+1. **Enable** — `POST /auth/2fa/enable` returns a secret and an `otpauthUrl` (render it as a QR code and scan it with the app).
+2. **Confirm** — `POST /auth/2fa/enable/check-otp` with the 6-digit code activates 2FA.
+3. **Sign in** — when 2FA is on, `POST /auth/login` returns `twoFactorRequired: true` and a short-lived (5 min) `twoFactorToken` instead of the session tokens. Send it in the `two-factor-token` header (`Bearer <token>`) together with the 6-digit code to `POST /auth/2fa/login` to receive the access and refresh tokens.
+4. **Disable** — `POST /auth/2fa/disable` with a valid code.
+
+Secrets are encrypted at rest with AES-256-GCM, and the 2FA endpoints are rate limited.
 
 ### Guards
 - **`AuthGuard`** — verifies the JWT and attaches the user to the request
@@ -155,6 +166,10 @@ R2_PUBLIC_URL=
 TMDB_TOKEN=
 
 MAILTRAP_TOKEN=
+
+TWO_FACTOR_TOKEN_KEY=
+TWO_FACTOR_ENCRYPTION_KEY=
+TWO_FACTOR_ISSUER=
 ```
 
 | Variable | Description |
@@ -170,6 +185,9 @@ MAILTRAP_TOKEN=
 | `R2_PUBLIC_URL` | Public URL of the bucket, without a trailing slash |
 | `TMDB_TOKEN` | TMDB API Read Access Token (Bearer token) |
 | `MAILTRAP_TOKEN` | Mailtrap API token used to send OTP emails |
+| `TWO_FACTOR_TOKEN_KEY` | Secret used to sign the temporary 2FA login token |
+| `TWO_FACTOR_ENCRYPTION_KEY` | 32-byte key as 64 hex characters, used to encrypt 2FA secrets (generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
+| `TWO_FACTOR_ISSUER` | Name shown in the authenticator app (defaults to `Movies Platform`) |
 
 > On startup the app automatically creates a superadmin from the `SUPER_ADMIN_*` values if one doesn't exist yet.
 
