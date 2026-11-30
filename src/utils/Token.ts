@@ -25,7 +25,7 @@ export class Token {
             httpOnly: true,
             secure: true,
             maxAge: 7 * 24 * 3600 * 1000,
-            sameSite: "none"
+            sameSite: "lax"
         });
 
         return refreshToken
