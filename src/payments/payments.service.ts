@@ -44,7 +44,7 @@ export class PaymentsService {
     // --- DEMO LOGIC: no real payment gateway, always succeeds ---
     const payment = this.paymentRepo.create({
       user_subscription: fullSub,
-      amount: fullSub.plan.price,
+      amount: this.setPrice(fullSub),
       payment_method: dto.payment_method,
       payment_details: dto.payment_details ?? null,
       status: PaymentStatus.COMPLETED,
@@ -53,8 +53,7 @@ export class PaymentsService {
 
     const savedPayment = await this.paymentRepo.save(payment);
 
-    // activate the subscription now that payment "succeeded"
-    await this.userSubscriptionsService.activate(fullSub.id);
+    savedPayment.user_subscription = (await this.userSubscriptionsService.activate(fullSub.id)).data as UserSubscription;
 
     return {
       statusCode: 201,
@@ -100,12 +99,24 @@ export class PaymentsService {
       throw new BadRequestException('Only completed payments can be refunded');
     }
 
+    if (payment.user_subscription.is_trial) {
+      throw new BadRequestException(
+        'This payment is associated with a free trial, so there are no charges to refund. If you would like to avoid future billing, please make sure to cancel your subscription before the trial ends.'
+      );
+    }
+
+
+    if (this.isOlderThanSevenDays(payment)) {
+      throw new BadRequestException(
+        'Sorry, refund requests can only be submitted within 7 days of the payment date.'
+      );
+    }
+
     await this.paymentRepo.update(id, { status: PaymentStatus.REFUNDED });
-    const updated = await this.paymentRepo.findOne({ where: { id } }) as Payment;
 
-    const userSubId = payment.user_subscription.id;
 
-    await this.userSubRepo.update(userSubId, {
+
+    await this.userSubRepo.update(payment.user_subscription.id, {
       start_date: null,
       end_date: null,
       status: SubscriptionStatus.CANCELED
@@ -114,7 +125,25 @@ export class PaymentsService {
     return {
       statusCode: 200,
       message: 'Payment has been refunded',
-      data: updated,
+      data: null,
     };
+  };
+
+  private isOlderThanSevenDays(payment: Payment) {
+    const now = new Date();
+    const sevenDaysInMs = 7 * 24 * 60 * 60 * 1000;
+
+    if (now.getTime() - payment.created_at.getTime() > sevenDaysInMs) return true
+
+    return false;
+  }
+
+  private setPrice(userSub: UserSubscription): number {
+    let price: number = userSub.plan.price;
+    if (userSub.is_trial && !userSub.has_experienced) {
+      price = 0;
+    };
+
+    return price;
   }
 }

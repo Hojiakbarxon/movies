@@ -44,7 +44,12 @@ export class Task {
             }
         });
 
-        renewedSubscriptions.forEach(async (userSub) => {
+        for (let userSub of renewedSubscriptions) {
+            if (userSub.is_trial && !userSub.has_experienced) {
+                await this.userSubRepo.update({ id: userSub.id }, {
+                    has_experienced: true
+                });
+            };
 
             let payment = this.paymentRepo.create({
                 user_subscription: userSub,
@@ -54,11 +59,11 @@ export class Task {
                 amount: userSub.plan.price,
                 external_transaction_id: `demo_txn_${uuidv4()}`
             })
-            let savedPayment = await this.paymentRepo.save(payment)
+            await this.paymentRepo.save(payment)
             await this.userSubService.activate(userSub.id);
 
             await this.mail.sendRenewalSummary(userSub.user.email, userSub.user.username);
-        })
+        }
 
         return true
     }

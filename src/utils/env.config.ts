@@ -28,5 +28,6 @@ export let envConfig = {
         email: String(process.env.SUPER_ADMIN_EMAIL),
         username: String(process.env.SUPER_ADMIN_USERNAME),
         password: String(process.env.SUPER_ADMIN_PASSWORD)
-    }
+    },
+    trialPeriod: Number(process.env.TRIAL_PERIOD) ?? 7
 };

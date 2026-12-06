@@ -1,6 +1,5 @@
 import {
     Entity,
-    PrimaryGeneratedColumn,
     Column,
     CreateDateColumn,
     ManyToOne,
@@ -20,7 +19,7 @@ export enum SubscriptionStatus {
 }
 
 @Entity('user_subscriptions')
-export class UserSubscription extends BaseEntity{
+export class UserSubscription extends BaseEntity {
     @ManyToOne(() => User, { onDelete: 'CASCADE' })
     @JoinColumn({ name: 'user_id' })
     user: User;
@@ -47,6 +46,18 @@ export class UserSubscription extends BaseEntity{
 
     @CreateDateColumn()
     created_at: Date;
+
+    @Column({
+        type: "boolean",
+        default: false
+    })
+    is_trial: boolean;
+
+    @Column({
+        type: "boolean",
+        default: false
+    })
+    has_experienced: boolean;
 
     @OneToMany(() => Payment, (payment) => payment.user_subscription)
     payments: Payment[]

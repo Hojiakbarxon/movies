@@ -5,7 +5,11 @@ export class PurchaseSubscriptionDto {
     @IsNotEmpty()
     plan_id: string;
 
-    @IsOptional()
     @IsBoolean()
+    @IsOptional()
     auto_renew?: boolean;
+
+    @IsBoolean()
+    @IsOptional()
+    is_trial?: boolean
 }
