@@ -33,6 +33,9 @@ export class UserSubscriptionsService {
       'SubscriptionPlan',
       'ID',
     )) as SubscriptionPlan;
+    // check user has active subscription for this plan if yes return conflict exception
+
+    if (await this.checkExistedSubscription(user, plan)) throw new ConflictException(`You have already active subscription for this plan`)
 
     let message = `Subscription created, awaiting payment`;
     if (dto.is_trial) {
@@ -200,5 +203,22 @@ export class UserSubscriptionsService {
     });
 
     return availableRecords.length > 0;
+  }
+
+  private async checkExistedSubscription(user: User, plan: SubscriptionPlan) {
+    let availableSubscriptions = await this.userSubRepo.find({
+      where: {
+        user: { id: user.id },
+        plan: { id: plan.id },
+        status: SubscriptionStatus.ACTIVE
+      },
+      relations: {
+        user: true,
+        plan: true
+      }
+    });
+
+
+    return availableSubscriptions.length > 0;
   }
 }
