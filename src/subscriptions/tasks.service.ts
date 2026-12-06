@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { InjectRepository } from "@nestjs/typeorm";
 import { SubscriptionStatus, UserSubscription } from "./entities/user-subscription.entity";
-import { LessThan, Repository } from "typeorm";
+import { In, LessThan, Repository } from "typeorm";
 import { Payment, PaymentStatus } from "../payments/entities/payment.entity";
 import { v4 as uuidv4 } from "uuid"
 import { MailService } from "../utils/mail.service";
@@ -18,15 +18,32 @@ export class Task {
     }
     @Cron(CronExpression.EVERY_HOUR)
     async deactivateSubscription(): Promise<boolean> {
-        await this.userSubRepo.update({
-            status: SubscriptionStatus.ACTIVE,
-            auto_renew: false,
-            end_date: LessThan(new Date())
-        }, {
-            status: SubscriptionStatus.EXPIRED
+        const expiring = await this.userSubRepo.find({
+            where: {
+                status: SubscriptionStatus.ACTIVE,
+                auto_renew: false,
+                end_date: LessThan(new Date()),
+            },
+            select: { id: true, is_trial: true, has_experienced: true },
         });
 
-        return true
+        if (expiring.length === 0) return true;
+
+        
+        const trialIds = expiring
+            .filter((s) => s.is_trial && !s.has_experienced)
+            .map((s) => s.id);
+
+        if (trialIds.length > 0) {
+            await this.userSubRepo.update({ id: In(trialIds) }, { has_experienced: true });
+        }
+
+        await this.userSubRepo.update(
+            { id: In(expiring.map((s) => s.id)) },
+            { status: SubscriptionStatus.EXPIRED },
+        );
+
+        return true;
     }
 
     @Cron(CronExpression.EVERY_HOUR)
@@ -44,7 +61,12 @@ export class Task {
             }
         });
 
-        renewedSubscriptions.forEach(async (userSub) => {
+        for (let userSub of renewedSubscriptions) {
+            if (userSub.is_trial && !userSub.has_experienced) {
+                await this.userSubRepo.update({ id: userSub.id }, {
+                    has_experienced: true
+                });
+            };
 
             let payment = this.paymentRepo.create({
                 user_subscription: userSub,
@@ -54,11 +76,11 @@ export class Task {
                 amount: userSub.plan.price,
                 external_transaction_id: `demo_txn_${uuidv4()}`
             })
-            let savedPayment = await this.paymentRepo.save(payment)
+            await this.paymentRepo.save(payment)
             await this.userSubService.activate(userSub.id);
 
             await this.mail.sendRenewalSummary(userSub.user.email, userSub.user.username);
-        })
+        }
 
         return true
     }

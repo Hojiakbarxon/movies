@@ -32,7 +32,8 @@ Movie data is enriched through the **TMDB API** (search, cast and actor details)
 - ☁️ **Cloud storage** — posters, avatars and videos uploaded to Cloudflare R2 (S3-compatible)
 - 🗂️ **Categories** — slug-based categories, linked to movies through an explicit junction entity
 - 💳 **Subscriptions & payments** — subscription plans, purchase flow, simulated payment processing, and refunds
-- ⏱️ **Scheduled jobs** — hourly cron jobs to expire or auto-renew subscriptions, and cleanup of unverified registrations every 2 hours
+- 🎁 **Free trial** — users can try each plan once for free (configurable length); if auto-renew is on, the trial converts into a paid subscription automatically
+- ⏱️ **Scheduled jobs** — hourly cron jobs to expire or auto-renew subscriptions (and convert finished trials), and cleanup of unverified registrations every 2 hours
 - ⭐ **Favourites & reviews** — personal watchlist and 1–5 star reviews (rating enforced by a database `CHECK` constraint)
 - 🔒 **Subscription-gated streaming** — free vs. premium content access decided per request
 - 🚦 **Rate limiting** — global throttling (100 requests/min) with stricter limits on sensitive auth routes
@@ -87,7 +88,7 @@ All routes are served under the `/api` prefix (e.g. `http://localhost:3000/api/m
 | **Admin movies** | `POST/GET /admin/movies`, `PATCH/DELETE /admin/movies/:id`, `POST /admin/movies/:id/files`, `PATCH/DELETE /admin/movies/files/:fileId` | Admin, Superadmin |
 | **TMDB tools** | `GET /admin/movies/tmdb/search`, `GET /admin/movies/:id/tmdb/cast`, `PATCH /admin/movies/:id/tmdb`, `POST /admin/movies/:id/add-actor(s)` | Admin, Superadmin |
 | **Subscription plans** | `GET /subscription-plans`, `POST` / `PATCH` / `DELETE /subscription-plans/:id` | Public read, Superadmin write |
-| **User subscriptions** | `POST /user-subscriptions/purchase`, `GET /user-subscriptions/user/:userId`, ... | Authenticated / owner |
+| **User subscriptions** | `POST /user-subscriptions/purchase` (optionally with `is_trial: true`), `GET /user-subscriptions/user/:userId`, ... | Authenticated / owner |
 | **Payments** | `POST /payments`, `GET /payments/:payment_id`, `PATCH /payments/:payment_id/refund` | Authenticated / owner |
 | **Users** | `GET /users`, `GET/PATCH/DELETE /users/:userId`, `PATCH /users/:userId/profile`, `POST /users/admin`, `POST /users/new-actor` | Role / owner based |
 
@@ -116,7 +117,24 @@ Secrets are encrypted at rest with AES-256-GCM, and the 2FA endpoints are rate l
 Movies are linked to categories via a dedicated `MovieCategory` junction entity and can have multiple `MovieFile` entries. An admin can search TMDB, link a movie to a TMDB ID, and import its cast as actors. Uploaded posters, avatars and videos (up to 2 GB, MP4 / WEBM / MOV) are kept in memory by Multer and streamed to **Cloudflare R2**; only the public URL is saved in the database.
 
 ### Subscriptions & payments
-Purchasing a plan creates a `UserSubscription` in `pending_payment` status. Paying (simulated — no real payment gateway) completes the payment and activates the subscription, calculating its dates from the plan's duration. An hourly cron job expires finished subscriptions, or renews them automatically when `auto_renew` is enabled.
+Purchasing a plan creates a `UserSubscription` in `pending_payment` status. Paying (simulated — no real payment gateway) completes the payment and activates the subscription, calculating its dates from the plan's duration. An hourly cron job expires finished subscriptions, or renews them automatically when `auto_renew` is enabled. A user cannot hold two active subscriptions for the same plan — buying it again returns `409 Conflict`. Only `auto_renew` can be changed on a subscription (`PATCH /user-subscriptions/:userSubId`); there is no status editing, so **canceling an active subscription means requesting a refund**. Refunds (`PATCH /payments/:payment_id/refund`) are only accepted within 7 days of the payment and never for trial payments; a successful refund cancels the subscription.
+
+### Free trial
+Every user can try each subscription plan **once** for free.
+
+1. **Start** — send `is_trial: true` to `POST /user-subscriptions/purchase` (the field is optional and defaults to `false`). If the user has already used a trial for that plan, the API responds with `409 Conflict`.
+2. **Activate** — the trial still goes through `POST /payments`, but the payment amount is `0` and the subscription lasts `TRIAL_PERIOD` days instead of the plan's `duration_days`.
+3. **Convert** — when the trial ends, the hourly cron job checks `auto_renew`:
+   - **on** — the subscription is marked `has_experienced = true`, a payment for the plan's full price is created and the subscription is renewed for the plan's normal duration;
+   - **off** — the subscription simply expires.
+4. **Refunds** — a payment that belongs to a trial cannot be refunded (there is nothing to refund); users who don't want to be billed should turn off auto-renew or cancel before the trial ends.
+
+Two flags on `UserSubscription` drive this:
+
+| Column | Default | Meaning |
+| --- | --- | --- |
+| `is_trial` | `false` | The subscription was started as a free trial |
+| `has_experienced` | `false` | The trial period has already been used up, so the next activation is billed at the full price and duration |
 
 ## 🚀 Getting Started
 
@@ -170,6 +188,8 @@ MAILTRAP_TOKEN=
 TWO_FACTOR_TOKEN_KEY=
 TWO_FACTOR_ENCRYPTION_KEY=
 TWO_FACTOR_ISSUER=
+
+TRIAL_PERIOD=
 ```
 
 | Variable | Description |
@@ -188,6 +208,7 @@ TWO_FACTOR_ISSUER=
 | `TWO_FACTOR_TOKEN_KEY` | Secret used to sign the temporary 2FA login token |
 | `TWO_FACTOR_ENCRYPTION_KEY` | 32-byte key as 64 hex characters, used to encrypt 2FA secrets (generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
 | `TWO_FACTOR_ISSUER` | Name shown in the authenticator app (defaults to `Movies Platform`) |
+| `TRIAL_PERIOD` | Length of the free trial in days (e.g. `7`) |
 
 > On startup the app automatically creates a superadmin from the `SUPER_ADMIN_*` values if one doesn't exist yet.
 

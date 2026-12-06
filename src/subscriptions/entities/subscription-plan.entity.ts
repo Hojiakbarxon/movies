@@ -1,6 +1,5 @@
 import {
   Entity,
-  PrimaryGeneratedColumn,
   Column,
 } from 'typeorm';
 import { BaseEntity } from '../../utils/base.entity';

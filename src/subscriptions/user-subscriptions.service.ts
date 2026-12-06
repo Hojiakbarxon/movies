@@ -1,6 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { UserSubscription, SubscriptionStatus } from './entities/user-subscription.entity';
 import { PurchaseSubscriptionDto } from './dto/purchase-subscription.dto';
 import { UpdateUserSubscriptionDto } from './dto/update-user-subscription.dto';
@@ -8,10 +8,9 @@ import { Isuccess } from '../utils/success-response-interface';
 import { Conflict } from '../utils/conflict';
 import { SubscriptionPlan } from './entities/subscription-plan.entity';
 import { User } from '../users/entities/user.entity';
-import { Cron, CronExpression } from '@nestjs/schedule';
-import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
-import { v4 as uuidv4 } from "uuid"
+import { Payment } from '../payments/entities/payment.entity';
 import { isUUID } from 'class-validator';
+import { envConfig } from '../utils/env.config';
 @Injectable()
 export class UserSubscriptionsService {
   constructor(
@@ -27,25 +26,39 @@ export class UserSubscriptionsService {
 
   async purchase(userId: string, dto: PurchaseSubscriptionDto): Promise<Isuccess> {
     const user = await this.conflict.mustExist({ id: userId }, this.userRepo, 'User', 'ID') as User;
+
     const plan = (await this.conflict.mustExist(
       { id: dto.plan_id },
       this.planRepo,
       'SubscriptionPlan',
       'ID',
     )) as SubscriptionPlan;
+    // check user has active subscription for this plan if yes return conflict exception
+
+    if (await this.checkExistedSubscription(user, plan)) throw new ConflictException(`You have already active subscription for this plan`)
+
+    let message = `Subscription created, awaiting payment`;
+    if (dto.is_trial) {
+      // check logic whether it is the first time for ths user for this subscription
+      let isNotFirstTime = await this.checkTrialBefore(user, plan);
+      if (isNotFirstTime) throw new ConflictException(`You have already used your free trial for this plan.`);
+      message = "Your free trial is about to be activated"
+    };
+
 
     const userSub = this.userSubRepo.create({
       user,
       plan,
       status: SubscriptionStatus.PENDING_PAYMENT,
       auto_renew: dto.auto_renew ?? false,
+      is_trial: dto.is_trial ?? false
     });
 
     const savedSub = await this.userSubRepo.save(userSub);
 
     return {
       statusCode: 201,
-      message: 'Subscription created, awaiting payment',
+      message,
       data: savedSub,
     };
   }
@@ -53,7 +66,7 @@ export class UserSubscriptionsService {
   async findAll(
     userId?: string
   ): Promise<Isuccess> {
-    
+
     if (userId) {
       if (!isUUID(userId)) {
         throw new BadRequestException("Invalid user id")
@@ -126,7 +139,7 @@ export class UserSubscriptionsService {
     };
   }
 
-  // used internally by payments module — activates subscription after successful payment
+
   async activate(id: string): Promise<Isuccess> {
     const sub = await this.userSubRepo.findOne({
       where: { id },
@@ -138,9 +151,7 @@ export class UserSubscriptionsService {
 
     if (!sub) throw new NotFoundException(`Subscription not found`);
 
-    const start_date = new Date();
-    const end_date = new Date(start_date);
-    end_date.setDate(end_date.getDate() + sub.plan.duration_days);
+    let { end_date, start_date } = this.setSubscriptionPeriod(sub);
 
     await this.userSubRepo.update(id, {
       status: SubscriptionStatus.ACTIVE,
@@ -159,5 +170,55 @@ export class UserSubscriptionsService {
       message: "Subscription payment is finished successfully",
       data: updated
     }
+  };
+
+  private setSubscriptionPeriod(userSub: UserSubscription): { start_date: Date, end_date: Date } {
+    let durationDays: number = userSub.plan.duration_days;
+
+    if (userSub.is_trial && !userSub.has_experienced) {
+      durationDays = envConfig.trialPeriod;
+    };
+
+    const start_date = new Date();
+    const end_date = new Date(start_date);
+    end_date.setDate(end_date.getDate() + durationDays);
+
+    return {
+      start_date,
+      end_date
+    }
+  }
+
+  private async checkTrialBefore(user: User, plan: SubscriptionPlan): Promise<boolean> {
+    let availableRecords = await this.userSubRepo.find({
+      where: {
+        user: { id: user.id },
+        plan: { id: plan.id },
+        is_trial: true,
+      },
+      relations: {
+        user: true,
+        plan: true
+      }
+    });
+
+    return availableRecords.length > 0;
+  }
+
+  private async checkExistedSubscription(user: User, plan: SubscriptionPlan) {
+    let availableSubscriptions = await this.userSubRepo.find({
+      where: {
+        user: { id: user.id },
+        plan: { id: plan.id },
+        status: SubscriptionStatus.ACTIVE
+      },
+      relations: {
+        user: true,
+        plan: true
+      }
+    });
+
+
+    return availableSubscriptions.length > 0;
   }
 }
