@@ -99,7 +99,7 @@ export class PaymentsService {
       throw new BadRequestException('Only completed payments can be refunded');
     }
 
-    if (payment.user_subscription.is_trial) {
+    if (payment.user_subscription.is_trial && !payment.user_subscription.has_experienced) {
       throw new BadRequestException(
         'This payment is associated with a free trial, so there are no charges to refund. If you would like to avoid future billing, please make sure to cancel your subscription before the trial ends.'
       );
