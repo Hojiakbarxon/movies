@@ -77,8 +77,6 @@ export class ShareController {
   <meta name="twitter:title" content="${t}" />
   <meta name="twitter:description" content="${d}" />
   ${image ? `<meta name="twitter:image" content="${image}" />` : ''}
-
-  <meta http-equiv="refresh" content="0;url=${app}" />
 </head>
 <body>
   <p>Redirecting to <a href="${app}">${t}</a>…</p>
