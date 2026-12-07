@@ -19,9 +19,10 @@ import { MovieCast } from './entities/movie-cast.entity';
 import { Actor } from '../users/entities/actors.entity';
 import { TmdbService } from '../utils/TMDB.service';
 import { AuthGuard } from '../auth/guards/auth/auth.guard';
+import { ShareController } from './share-movie.controller';
 
 @Module({
-  imports : [
+  imports: [
     TypeOrmModule.forFeature([
       Movie,
       Category,
@@ -36,7 +37,7 @@ import { AuthGuard } from '../auth/guards/auth/auth.guard';
       Actor
     ])
   ],
-  controllers: [MoviesController, AdminMoviesController],
+  controllers: [MoviesController, AdminMoviesController, ShareController],
   providers: [MoviesService, Conflict, Token, R2Service, TmdbService, AuthGuard],
 })
-export class MoviesModule {}
+export class MoviesModule { }

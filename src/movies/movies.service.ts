@@ -90,6 +90,21 @@ export class MoviesService {
     };
   }
 
+  async findShareData(slug: string): Promise<Isuccess> {
+    let movie = await this.movieRepo.findOne({
+      where: { slug },
+      select: { id: true, slug: true, title: true, description: true, poster_url: true, release_year: true }
+    });
+
+    if (!movie) throw new NotFoundException(`Movie with this slug is not found`);
+
+    return {
+      statusCode: 200,
+      message: "Movie data to share",
+      data: movie
+    }
+  }
+
   async findAll(
     page = 1,
     limit = 20,
