@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   HttpCode,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import { CategoriesService } from './categories.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
@@ -31,8 +32,10 @@ export class CategoriesController {
   }
 
   @Get()
-  findAll(): Promise<Isuccess> {
-    return this.categoriesService.findAll();
+  findAll(
+    @Query('search') search?: string
+  ): Promise<Isuccess> {
+    return this.categoriesService.findAll(search);
   }
 
   @Get(':id')

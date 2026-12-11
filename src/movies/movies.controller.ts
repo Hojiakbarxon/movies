@@ -3,26 +3,15 @@ import {
   Get,
   Post,
   Body,
-  Patch,
   Param,
   Delete,
   Query,
   ParseUUIDPipe,
-  HttpCode,
-  UseInterceptors,
-  UploadedFile,
-  BadRequestException,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { MoviesService } from './movies.service';
-import { CreateMovieDto } from './dto/create-movie.dto';
-import { UpdateMovieDto } from './dto/update-movie.dto';
-import { CreateMovieFileDto } from './dto/create-movie-file.dto';
 import { Isuccess } from '../utils/success-response-interface';
-import { posterMulterOptions, movieFileMulterOptions } from '../utils/multer.config';
-import { UpdateMovieFileDto } from './dto/update-movie-file.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { AuthGuard } from '../auth/guards/auth/auth.guard';
 import { OwnershipGuard } from '../auth/guards/ownership/ownership.guard';

@@ -30,8 +30,19 @@ export class CategoriesService {
     };
   }
 
-  async findAll(): Promise<Isuccess> {
-    const categories = await this.categoryRepo.find();
+  async findAll(search?: string): Promise<Isuccess> {
+    const term = search?.trim();
+
+    // Escape LIKE wildcards so a user typing "%" or "_" searches for those characters literally
+    const pattern = term ? `%${term.replace(/[\\%_]/g, '\\$&')}%` : null;
+
+    const categories = await this.categoryRepo.query(
+      `SELECT *
+      FROM categories
+      WHERE ($1::text IS NULL OR name ILIKE $1)
+      ORDER BY name ASC`,
+      [pattern],
+    );
 
     return {
       statusCode: 200,

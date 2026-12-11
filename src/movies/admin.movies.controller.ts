@@ -21,11 +21,9 @@ import { CreateMovieDto } from './dto/create-movie.dto';
 import { UpdateMovieDto } from './dto/update-movie.dto';
 import { CreateMovieFileDto } from './dto/create-movie-file.dto';
 import { Isuccess } from '../utils/success-response-interface';
-import { posterMulterOptions, movieFileMulterOptions } from '../utils/multer.config';
+import { posterMulterOptions } from '../utils/multer.config';
 import { UpdateMovieFileDto } from './dto/update-movie-file.dto';
-import { CreateReviewDto } from './dto/create-review.dto';
 import { AuthGuard } from '../auth/guards/auth/auth.guard';
-import { OwnershipGuard } from '../auth/guards/ownership/ownership.guard';
 import { RoleGuard } from '../auth/guards/role/role.guard';
 import { Roles } from '../auth/decorators/role.decorator';
 import { UserRole } from '../users/entities/user.entity';
@@ -33,6 +31,9 @@ import { CreateMovieCastDto } from './dto/create-movie-cast.dto';
 import { TmdbService } from '../utils/TMDB.service';
 import { ConnectTmdbMovieDto } from './dto/connect-tmdb-movie.dto';
 import { AddMovieCastBulkDto } from './dto/add-movie-cast-bulk.dto';
+import { StartFileUploadDto } from './dto/start-file-upload.dto';
+import { CompleteFileUploadDto } from './dto/complete-file-upload.dto';
+import { AbortFileUploadDto } from './dto/abort-file-upload.dto';
 
 @Controller('admin')
 @UseGuards(AuthGuard, RoleGuard)
@@ -149,13 +150,11 @@ export class AdminMoviesController {
 
     @Post('movies/:id/files')
     @Roles(UserRole.SUPERADMIN, UserRole.ADMIN)
-    @UseInterceptors(FileInterceptor('file', movieFileMulterOptions))
     addFile(
         @Param('id', ParseUUIDPipe) id: string,
         @Body() dto: CreateMovieFileDto,
-        @UploadedFile() file: Express.Multer.File,
     ): Promise<Isuccess> {
-        return this.moviesService.addFile(id, dto, file);
+        return this.moviesService.addFile(id, dto);
     }
 
     @Patch("movies/files/:fileId")
@@ -169,6 +168,32 @@ export class AdminMoviesController {
     @HttpCode(200)
     removeFile(@Param('fileId', ParseUUIDPipe) fileId: string): Promise<Isuccess> {
         return this.moviesService.removeFile(fileId);
+    }
+
+    @Post('movies/:id/files/multipart/start')
+    @Roles(UserRole.SUPERADMIN, UserRole.ADMIN)
+    startUpload(
+        @Param("id", ParseUUIDPipe) id: string,
+        @Body() dto: StartFileUploadDto
+    ) {
+        return this.moviesService.startFileUpload(id, dto);
+    };
+
+    @Post('movies/:id/files/multipart/complete')
+    @Roles(UserRole.SUPERADMIN, UserRole.ADMIN)
+    completeUpload(
+        @Param('id', ParseUUIDPipe) id: string,
+        @Body() dto: CompleteFileUploadDto
+    ) {
+        return this.moviesService.completeFileUpload(id, dto);
+    };
+
+    @Post('movies/files/multipart/abort')
+    @Roles(UserRole.SUPERADMIN, UserRole.ADMIN)
+    abortUpload(
+        @Body() dto: AbortFileUploadDto
+    ) {
+        return this.moviesService.abortFileUpload(dto.key, dto.uploadId);
     }
 
 

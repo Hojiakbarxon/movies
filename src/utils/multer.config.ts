@@ -32,14 +32,14 @@ export const posterMulterOptions = {
   limits: { fileSize: 5 * 1024 * 1024 },
 };
 
-export const movieFileMulterOptions = {
-  storage: memoryStorage(),
-  fileFilter: (req, file, callback) => {
-    const allowedMimes = ['video/mp4', 'video/webm', 'video/quicktime'];
-    if (!allowedMimes.includes(file.mimetype)) {
-      return callback(new BadRequestException('Only MP4, WEBM, or MOV videos are allowed'), false);
-    }
-    callback(null, true);
-  },
-  limits: { fileSize: 2 * 1024 * 1024 * 1024 }, // 2GB
-};
+// export const movieFileMulterOptions = {
+//   storage: memoryStorage(),
+//   fileFilter: (req, file, callback) => {
+//     const allowedMimes = ['video/mp4', 'video/webm', 'video/quicktime'];
+//     if (!allowedMimes.includes(file.mimetype)) {
+//       return callback(new BadRequestException('Only MP4, WEBM, or MOV videos are allowed'), false);
+//     }
+//     callback(null, true);
+//   },
+//   limits: { fileSize: 2 * 1024 * 1024 * 1024 }, // 2GB
+// };

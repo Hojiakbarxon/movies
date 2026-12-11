@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import slugify from 'slugify';
 import { Movie } from './entities/movie.entity';
-import { MovieFile, SourceType } from './entities/movie-file.entity';
+import { MovieFile, SourceType} from './entities/movie-file.entity';
 import { Category } from '../categories/entities/category.entity';
 import { CreateMovieDto } from './dto/create-movie.dto';
 import { CreateMovieFileDto } from './dto/create-movie-file.dto';
@@ -21,8 +21,9 @@ import { MovieCast } from './entities/movie-cast.entity';
 import { CreateMovieCastDto } from './dto/create-movie-cast.dto';
 import { Actor } from '../users/entities/actors.entity';
 import { TmdbService } from '../utils/TMDB.service';
-import { UUIDTypes } from 'uuid';
 import { isUUID } from 'class-validator';
+import { CompleteFileUploadDto } from './dto/complete-file-upload.dto';
+import { StartFileUploadDto } from './dto/start-file-upload.dto';
 
 @Injectable()
 export class MoviesService {
@@ -385,20 +386,15 @@ export class MoviesService {
   async addFile(
     movieId: string,
     dto: CreateMovieFileDto,
-    file: Express.Multer.File,
   ): Promise<Isuccess> {
     const movie = await this.conflict.mustExist({ id: movieId }, this.movieRepo, 'Movie', 'ID') as Movie;
 
     let { external_url, quality, source_type, language } = dto;
     let file_url: string | undefined = undefined;
 
-    if (source_type === SourceType.uploaded) {
-      if (external_url) throw new BadRequestException("No need for external url");
-      if (!file) throw new BadRequestException('Video file is required');
-      file_url = await this.r2Service.upload(file, 'movies');
-    }
+    if (source_type === SourceType.uploaded) throw new BadRequestException("Video file uploads should be handled with multipart upload endpoint");
+
     if (source_type === SourceType.external) {
-      if (file) throw new BadRequestException("No need for file upload")
       if (!external_url) throw new BadRequestException("External url is required");
     };
     const movieFile = this.movieFileRepo.create({
@@ -451,6 +447,49 @@ export class MoviesService {
       message: 'Movie file has been deleted successfully',
       data: {},
     };
+  }
+
+  async startFileUpload(movieId: string, dto: StartFileUploadDto) {
+    await this.conflict.mustExist({ id: movieId }, this.movieRepo, 'Movie', 'ID');
+
+    if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(dto.contentType))
+      throw new BadRequestException('Only MP4, WEBM, or MOV videos are allowed');
+    if (dto.size > 5 * 1024 * 1024 * 1024)
+      throw new BadRequestException('File too large');
+
+    const PART_SIZE = 50 * 1024 * 1024;
+    const partCount = Math.ceil(dto.size / PART_SIZE);
+    const data = await this.r2Service.startMultipart('movies', dto.filename, dto.contentType, partCount);
+
+    return { statusCode: 201, message: 'Upload started', data: { ...data, partSize: PART_SIZE } };
+  }
+
+  async completeFileUpload(
+    movieId: string,
+    dto: CompleteFileUploadDto,
+  ) {
+    const movie = await this.conflict.mustExist({ id: movieId }, this.movieRepo, 'Movie', 'ID') as Movie;
+    if (!dto.key.startsWith('movies/')) throw new BadRequestException('Invalid key');
+
+    const file_url = await this.r2Service.completeMultipart(dto.key, dto.uploadId, dto.parts);
+
+    const saved = await this.movieFileRepo.save(
+      this.movieFileRepo.create({
+        movie, file_url, quality: dto.quality,
+        language: dto.language ?? 'uz', source_type: SourceType.uploaded,
+      }),
+    );
+
+    return {
+      statusCode: 201,
+      message: 'Movie file has been uploaded successfully',
+      data: saved
+    };
+  }
+
+  async abortFileUpload(key: string, uploadId: string) {
+    await this.r2Service.abortMultipart(key, uploadId);
+    return { statusCode: 200, message: 'Upload aborted', data: {} };
   }
 
   // Reviews
